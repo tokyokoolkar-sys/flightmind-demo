@@ -161,6 +161,47 @@ The link under the button, "Download the sample", saves the same file so you can
 
 The sample is synthetic: eleven made-up flights near Jakarta Soekarno-Hatta, about 15 minutes, 750 kB, generated for this demo by `scripts/make_sample_recording.py` (CC0). See `web/public/samples/README.md`.
 
+## Run the full app with upload
+
+**The public site, https://flightmind.vercel.app, shows sample data.** It runs the mock API, and
+its upload screens do not keep or decode your file. To upload a real recording and see it
+decoded, run the full app on a Windows PC with one script. It can also give the PC a public
+`trycloudflare.com` address for a live demo.
+
+Prerequisites:
+
+- [Docker Desktop](https://www.docker.com/products/docker-desktop/), running.
+- Python 3.12 with the API and the pipeline installed, from the repo root:
+  `python -m pip install -r services\intel\requirements.txt -e services\pipeline`.
+- [Node.js](https://nodejs.org/) 22 (with npm), to build the web UI.
+- [Cygwin](https://www.cygwin.com/), with the ASTERIX decoder
+  [CroatiaControlLtd/asterix](https://github.com/CroatiaControlLtd/asterix) (GPL-2.0) built in it.
+  The decoder folder holds `asterix.exe` and `config\asterix.ini`.
+- [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/),
+  for the public address (`winget install --id Cloudflare.cloudflared`). No Cloudflare account
+  is needed for a quick tunnel.
+
+Then, from the repo root in PowerShell:
+
+```powershell
+.\scripts\run-upload-demo.ps1 -AsterixDir E:\asterix -CygwinBin C:\cygwin64\bin
+```
+
+The script checks those prerequisites, starts the database, builds the web UI, starts the API,
+and prints the public URL. Open it and upload a `.pcap` on the Load page. Ctrl+C stops the API
+and the tunnel. Options:
+
+- `-NoTunnel` serves only `http://localhost:8000`.
+- `-SkipBuild` reuses the last web build.
+- `-DbPort 55432` moves the database when another Postgres uses port 5432.
+- `-UploadDir <folder>` stores uploads there. The default is `%LOCALAPPDATA%\flightmind\uploads`,
+  outside the repo, so OneDrive does not sync them. Pick a drive with room for the recordings.
+- `-DefaultRecording <id>` pins the recording the app opens first. Use it for a demo: without
+  it, the app opens the recording uploaded last, so any upload changes what everyone sees.
+
+Details and measured times are in
+[infra/README.md](infra/README.md#run-the-full-app-with-upload-scrum-65).
+
 ## Setup
 
 _To be written once `infra/` exists._
@@ -169,6 +210,7 @@ _To be written once `infra/` exists._
 
 - **Code:** [MIT] licence, see `LICENSE`.
 - **Sample recording:** `adsb_5minute.pcap` (5 minutes, 86,660 packets of ASTERIX CAT021) was provided by an aviation advisor for this project and is used with permission. [It is not redistributed in this repo / It may be shared for demo use only.]
+- **ASTERIX decoder (Croatia Control, `CroatiaControlLtd/asterix`):** the command-line decoder that turns CAT021 into JSON. Licence: GNU GPL, version 3 or later (the repository's `COPYING` is GPLv3 and the source headers say 'version 3 ... or (at your option) any later version'; the repository also carries a GPLv2 `LICENSE` file). It is built from source, pinned to release `v2.8.10`, by `services/pipeline/scripts/build_asterix.sh` (linux) or run as `asterix.exe` through Cygwin (Windows). FlightMind runs it as a separate program and does not link it into its code. Anyone who ships the built binary must also offer its source and the GPL text; the script copies `COPYING` next to the binary.
 - **Third-party tools:** the asterix decoder and `aviconv-asterix` (a dev-time cross-check of our decoder, and the encoder that `scripts/make_sample_recording.py` uses to write the shipped sample file) keep their own licences.
 
 See [LICENSE](LICENSE).

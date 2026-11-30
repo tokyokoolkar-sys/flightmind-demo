@@ -13,7 +13,8 @@ what comes back is the ASTERIX block as it was sent.
 """
 import os
 import struct
-from typing import BinaryIO, Iterator, Optional, Tuple
+from datetime import datetime, timedelta, timezone
+from typing import BinaryIO, Iterator, List, Optional, Sequence, Tuple
 
 PCAP_MAGICS = {
     b"\xd4\xc3\xb2\xa1": "<",  # little-endian, microseconds
@@ -21,6 +22,7 @@ PCAP_MAGICS = {
     b"\xa1\xb2\xc3\xd4": ">",
     b"\xa1\xb2\x3c\x4d": ">",
 }
+PCAP_NANO_MAGICS = (b"\x4d\x3c\xb2\xa1", b"\xa1\xb2\x3c\x4d")
 PCAPNG_SHB = b"\x0a\x0d\x0d\x0a"
 PCAPNG_IDB, PCAPNG_EPB, PCAPNG_SPB = 1, 6, 3
 
@@ -159,6 +161,16 @@ def udp_ipv4(packet: bytes, link_type: int) -> bytes:
     return ip
 
 
+def udp_with_ends(packet: bytes, link_type: int) -> Tuple[bytes, Tuple[str, str]]:
+    """(UDP payload, (src ip:port, dst ip:port)) of one packet. RawFileError when it is not UDP over IPv4."""
+    ip = udp_ipv4(packet, link_type)  # checks that ip holds the full UDP header
+    ihl = (ip[0] & 0x0F) * 4
+    sport, dport = struct.unpack(">HH", ip[ihl:ihl + 4])
+    src = ".".join(str(b) for b in ip[12:16]) + f":{sport}"
+    dst = ".".join(str(b) for b in ip[16:20]) + f":{dport}"
+    return ip[ihl + 8:], (src, dst)
+
+
 def _udp_payload(packet: bytes, link_type: int) -> bytes:
     """Strip link, IPv4 and UDP headers."""
     ip = udp_ipv4(packet, link_type)
@@ -180,3 +192,35 @@ def read_block(path: str, record_index: int, offset: Optional[int]) -> bytes:
     except (struct.error, IndexError):
         raise RawFileError("That record is cut short in the recording file.") from None
     return packet if kind == "raw" else _udp_payload(packet, link_type)
+
+
+def packet_times(path: str, offsets: Sequence[Optional[int]]) -> List[Optional[datetime]]:
+    """UTC capture time of the classic pcap packet at each byte offset, None where it cannot be read.
+
+    Computed as the pipeline's walk_pcap does (seconds plus the sub-second field), so the Preview
+    step shows the ts the telemetry row will get (BUG-005). pcapng and raw ASTERIX files, a
+    missing file and an offset that is not readable give None: the preview must never fail on it.
+    """
+    times: List[Optional[datetime]] = [None] * len(offsets)
+    try:
+        with open(path, "rb") as f:
+            magic = f.read(4)
+            if magic not in PCAP_MAGICS:
+                return times
+            order, nano = PCAP_MAGICS[magic], magic in PCAP_NANO_MAGICS
+            for i, offset in enumerate(offsets):
+                if not isinstance(offset, int) or offset < 24:
+                    continue
+                f.seek(offset)
+                rec = f.read(8)
+                if len(rec) < 8:
+                    continue
+                sec, frac = struct.unpack(order + "II", rec)
+                try:
+                    times[i] = datetime.fromtimestamp(sec, timezone.utc) + timedelta(
+                        microseconds=frac // 1000 if nano else frac)
+                except (OverflowError, OSError, ValueError):
+                    pass
+    except OSError:
+        pass
+    return times
