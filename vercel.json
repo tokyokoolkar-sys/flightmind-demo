@@ -4,5 +4,11 @@
     "infra/vercel_entry.py": {
       "excludeFiles": "{web/**,docs/**,fixtures/**,contracts/**,scripts/**,.kiro/**,.github/**,services/pipeline/**,services/intel/tests/**,services/intel/mcp_server/**,services/intel/.venv/**,**/node_modules/**,**/__pycache__/**,**/.pytest_cache/**}"
     }
-  }
+  },
+  "rewrites": [
+    {
+      "source": "/api/:path*",
+      "destination": "https://flightmind-api-production.up.railway.app/api/:path*"
+    }
+  ]
 }
